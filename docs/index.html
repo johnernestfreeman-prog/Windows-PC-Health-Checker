@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windows PC Health Checker — Report Viewer</title>
+<meta name="description" content="Drop in a real report exported by Invoke-HealthCheck.ps1 and see it rendered as a live diagnostic dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
+<style>
+    :root {
+        --bg: #14171C;
+        --bg-grid: #171B21;
+        --panel: #1C2029;
+        --panel-2: #20242F;
+        --border: #2A2F3A;
+        --border-bright: #3A4152;
+        --text: #E7E9ED;
+        --text-dim: #8B93A3;
+        --text-faint: #5A6272;
+        --good: #3FB27F;
+        --warn: #E3A63E;
+        --crit: #E3543F;
+        --na: #5A6272;
+        --accent: #4FC3E0;
+        --font-display: 'Space Grotesk', sans-serif;
+        --font-body: 'IBM Plex Sans', sans-serif;
+        --font-mono: 'IBM Plex Mono', monospace;
+        --radius: 10px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+        margin: 0;
+        background:
+            radial-gradient(circle at 20% -10%, rgba(79,195,224,0.06), transparent 40%),
+            var(--bg);
+        color: var(--text);
+        font-family: var(--font-body);
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); }
+    a:focus-visible, button:focus-visible, [tabindex]:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+    }
+
+    .wrap {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 0 20px;
+    }
+
+    /* ---------- Header ---------- */
+    header.hero {
+        padding: 64px 0 40px;
+        border-bottom: 1px solid var(--border);
+        background-image: linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+                           linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+        background-size: 28px 28px;
+    }
+
+    .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+    .eyebrow::before {
+        content: '';
+        width: 7px; height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 8px var(--accent);
+    }
+
+    h1 {
+        font-family: var(--font-display);
+        font-weight: 700;
+        font-size: clamp(28px, 4.4vw, 42px);
+        line-height: 1.08;
+        margin: 0 0 16px;
+        letter-spacing: -0.01em;
+    }
+
+    .lede {
+        color: var(--text-dim);
+        font-size: 16px;
+        max-width: 60ch;
+        margin: 0 0 28px;
+    }
+
+    .hero-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        font-family: var(--font-mono);
+        font-size: 13px;
+    }
+    .pill-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 14px;
+        border: 1px solid var(--border-bright);
+        border-radius: 999px;
+        color: var(--text);
+        text-decoration: none;
+        background: var(--panel);
+        transition: border-color .15s ease, transform .15s ease;
+    }
+    .pill-link:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .pill-link.primary { border-color: var(--accent); color: var(--accent); }
+
+    /* ---------- LED panel (signature element) ---------- */
+    .console {
+        margin-top: 44px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+        padding: 26px 24px 22px;
+    }
+
+    .console-label {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--text-faint);
+        margin-bottom: 18px;
+    }
+
+    .led-bank {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px 8px;
+    }
+
+    .led-unit {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 9px;
+        flex: 1 1 64px;
+        min-width: 64px;
+    }
+
+    .led {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #4a5164, #2c313d 70%);
+        box-shadow: inset 0 1px 2px rgba(0,0,0,0.5), 0 0 0 3px rgba(0,0,0,0.15);
+        transition: box-shadow .25s ease, background .25s ease;
+    }
+    .led.lit-good {
+        background: radial-gradient(circle at 35% 30%, #6bffb8, var(--good) 70%);
+        box-shadow: 0 0 12px 2px rgba(63,178,127,0.65), inset 0 1px 2px rgba(0,0,0,0.25);
+    }
+    .led.lit-warning {
+        background: radial-gradient(circle at 35% 30%, #ffd889, var(--warn) 70%);
+        box-shadow: 0 0 12px 2px rgba(227,166,62,0.65), inset 0 1px 2px rgba(0,0,0,0.25);
+    }
+    .led.lit-critical {
+        background: radial-gradient(circle at 35% 30%, #ff9a8a, var(--crit) 70%);
+        box-shadow: 0 0 12px 2px rgba(227,84,63,0.65), inset 0 1px 2px rgba(0,0,0,0.25);
+    }
+    .led.lit-na {
+        background: radial-gradient(circle at 35% 30%, #8790a3, var(--na) 70%);
+        box-shadow: 0 0 8px 1px rgba(90,98,114,0.5), inset 0 1px 2px rgba(0,0,0,0.25);
+    }
+
+    @keyframes ledPop {
+        0% { transform: scale(0.6); }
+        60% { transform: scale(1.15); }
+        100% { transform: scale(1); }
+    }
+    .led.animate { animation: ledPop .35s ease-out; }
+
+    .led-label {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-faint);
+        text-align: center;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .led.animate { animation: none; }
+        html { scroll-behavior: auto; }
+    }
+
+    /* ---------- Drop zone ---------- */
+    .dropzone {
+        margin-top: 22px;
+        border: 1.5px dashed var(--border-bright);
+        border-radius: var(--radius);
+        padding: 28px 20px;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color .15s ease, background .15s ease;
+        background: rgba(255,255,255,0.012);
+    }
+    .dropzone:hover, .dropzone.drag-over {
+        border-color: var(--accent);
+        background: rgba(79,195,224,0.05);
+    }
+    .dropzone strong {
+        display: block;
+        font-family: var(--font-display);
+        font-size: 16px;
+        margin-bottom: 6px;
+    }
+    .dropzone span {
+        color: var(--text-dim);
+        font-size: 13.5px;
+    }
+    .dropzone input[type="file"] { display: none; }
+
+    .sample-link {
+        display: block;
+        text-align: center;
+        margin-top: 14px;
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+        color: var(--text-faint);
+    }
+    .sample-link button {
+        background: none; border: none; padding: 0;
+        color: var(--accent); font-family: inherit; font-size: inherit;
+        cursor: pointer; text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    #statusMsg {
+        margin-top: 12px;
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--crit);
+        min-height: 1.2em;
+    }
+
+    /* ---------- How-to ---------- */
+    .howto {
+        margin-top: 20px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+        font-size: 13.5px;
+        color: var(--text-dim);
+    }
+    .howto code {
+        display: block;
+        margin-top: 8px;
+        padding: 12px 14px;
+        background: #10131a;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+        color: var(--accent);
+        overflow-x: auto;
+        white-space: pre;
+    }
+
+    /* ---------- Report output ---------- */
+    #reportArea { display: none; margin-top: 44px; }
+    #reportArea.visible { display: block; }
+
+    .score-banner {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        padding: 22px 26px;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        margin-bottom: 24px;
+    }
+    .score-banner .score-num {
+        font-family: var(--font-mono);
+        font-size: 46px;
+        font-weight: 600;
+        line-height: 1;
+    }
+    .score-banner .score-meta .status-word {
+        font-family: var(--font-display);
+        font-weight: 700;
+        font-size: 17px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+    }
+    .score-banner .score-meta .status-sub {
+        color: var(--text-dim);
+        font-size: 13.5px;
+        margin-top: 2px;
+    }
+    .score-banner.state-good { background: rgba(63,178,127,0.09); border-color: rgba(63,178,127,0.35); }
+    .score-banner.state-good .score-num, .score-banner.state-good .status-word { color: var(--good); }
+    .score-banner.state-warning { background: rgba(227,166,62,0.09); border-color: rgba(227,166,62,0.35); }
+    .score-banner.state-warning .score-num, .score-banner.state-warning .status-word { color: var(--warn); }
+    .score-banner.state-critical { background: rgba(227,84,63,0.09); border-color: rgba(227,84,63,0.35); }
+    .score-banner.state-critical .score-num, .score-banner.state-critical .status-word { color: var(--crit); }
+
+    .overview-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px 28px;
+        font-size: 13.5px;
+        font-family: var(--font-mono);
+        color: var(--text-dim);
+        margin-bottom: 26px;
+    }
+    .overview-grid b { color: var(--text); font-weight: 500; }
+    @media (max-width: 560px) { .overview-grid { grid-template-columns: 1fr; } }
+
+    table.checks {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+    }
+    table.checks th {
+        text-align: left;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--text-faint);
+        padding: 0 10px 10px;
+        border-bottom: 1px solid var(--border-bright);
+    }
+    table.checks td {
+        padding: 12px 10px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+    }
+    table.checks td.category { font-family: var(--font-mono); font-size: 13px; white-space: nowrap; }
+    table.checks td.details { color: var(--text-dim); }
+
+    .badge {
+        display: inline-block;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 4px 10px;
+        border-radius: 999px;
+        color: #0e1116;
+    }
+    .badge.status-good { background: var(--good); }
+    .badge.status-warning { background: var(--warn); }
+    .badge.status-critical { background: var(--crit); color: #fff; }
+    .badge.status-na { background: var(--na); color: #fff; }
+
+    /* ---------- Trend ---------- */
+    .trend-section { margin-top: 40px; }
+    .trend-section h2 {
+        font-family: var(--font-display);
+        font-size: 18px;
+        margin: 0 0 4px;
+    }
+    .trend-section p.hint {
+        color: var(--text-faint);
+        font-size: 13px;
+        margin: 0 0 16px;
+    }
+    .trend-chart-wrap {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 18px;
+        background: var(--panel);
+    }
+
+    .report-picker {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 16px 0 0;
+    }
+    .report-chip {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        padding: 7px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border-bright);
+        background: var(--panel);
+        color: var(--text-dim);
+        cursor: pointer;
+    }
+    .report-chip.active { border-color: var(--accent); color: var(--accent); }
+
+    /* ---------- Footer ---------- */
+    footer {
+        margin-top: 70px;
+        padding: 30px 0 60px;
+        border-top: 1px solid var(--border);
+        color: var(--text-faint);
+        font-size: 13px;
+        font-family: var(--font-mono);
+    }
+    footer a { color: var(--text-dim); }
+    footer a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header class="hero">
+    <div class="wrap">
+        <div class="eyebrow">Report Viewer</div>
+        <h1>See your PC's real diagnostic data, rendered live.</h1>
+        <p class="lede">
+            This isn't a simulation. Run the health checker on your own Windows machine, export a JSON report,
+            and drop it below — every score, badge, and reading on this page comes straight from your system.
+        </p>
+        <div class="hero-links">
+            <a class="pill-link primary" href="https://github.com/johnernestfreeman-prog/Windows-PC-Health-Checker" target="_blank" rel="noopener">View source on GitHub &rarr;</a>
+            <a class="pill-link" href="https://github.com/johnernestfreeman-prog/Windows-PC-Health-Checker#readme" target="_blank" rel="noopener">Setup instructions</a>
+        </div>
+
+        <div class="console">
+            <div class="console-label">Diagnostic panel — lights up when a report loads</div>
+            <div class="led-bank" id="ledBank" aria-hidden="true"></div>
+
+            <div class="dropzone" id="dropZone" tabindex="0" role="button" aria-label="Drop a health report JSON file, or press Enter to choose a file">
+                <strong>Drop your report here</strong>
+                <span>.json file(s) exported by Invoke-HealthCheck.ps1 — drop more than one to see a trend</span>
+                <input type="file" id="fileInput" accept="application/json,.json" multiple>
+            </div>
+            <div class="sample-link">
+                No report yet? <button id="loadSampleBtn" type="button">Load a sample report</button> to see how this looks.
+            </div>
+            <div id="statusMsg" role="status" aria-live="polite"></div>
+
+            <div class="howto">
+                Generate a real report from PowerShell:
+                <code>.\Invoke-HealthCheck.ps1 -Format JSON</code>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="wrap">
+    <section id="reportArea">
+        <div class="score-banner" id="scoreBanner">
+            <div class="score-num" id="scoreNum">--</div>
+            <div class="score-meta">
+                <div class="status-word" id="statusWord">—</div>
+                <div class="status-sub" id="statusSub">Overall health score</div>
+            </div>
+        </div>
+
+        <div class="overview-grid" id="overviewGrid"></div>
+
+        <table class="checks">
+            <thead>
+                <tr><th>Category</th><th>Status</th><th>Details</th></tr>
+            </thead>
+            <tbody id="checksBody"></tbody>
+        </table>
+
+        <div class="trend-section" id="trendSection" style="display:none;">
+            <h2>Score trend</h2>
+            <p class="hint">Across the reports you loaded, oldest to newest.</p>
+            <div class="trend-chart-wrap">
+                <canvas id="trendChart" height="90"></canvas>
+            </div>
+            <div class="report-picker" id="reportPicker"></div>
+        </div>
+    </section>
+</main>
+
+<footer>
+    <div class="wrap">
+        Windows PC Health Checker — a PowerShell diagnostic module, CLI, and GUI, plus this viewer.
+        &nbsp;·&nbsp; <a href="https://github.com/johnernestfreeman-prog/Windows-PC-Health-Checker" target="_blank" rel="noopener">Source on GitHub</a>
+        &nbsp;·&nbsp; Nothing you drop here leaves your browser — reports are parsed locally, never uploaded.
+    </div>
+</footer>
+
+<script>
+(function () {
+    'use strict';
+
+    // Canonical LED families, matched against report category names.
+    var FAMILIES = [
+        { key: 'cpu',      label: 'CPU',     match: function (c) { return /^cpu/i.test(c); } },
+        { key: 'memory',   label: 'MEM',     match: function (c) { return /^memory/i.test(c); } },
+        { key: 'disk',     label: 'DISK',    match: function (c) { return /^disk/i.test(c); } },
+        { key: 'internet', label: 'NET',     match: function (c) { return /internet/i.test(c); } },
+        { key: 'defender', label: 'DEFEND',  match: function (c) { return /defender/i.test(c); } },
+        { key: 'updates',  label: 'UPDATE',  match: function (c) { return /update/i.test(c); } },
+        { key: 'services', label: 'SVC',     match: function (c) { return /^services/i.test(c); } },
+        { key: 'eventlog', label: 'LOG',     match: function (c) { return /event log/i.test(c); } },
+        { key: 'bitlocker',label: 'CRYPT',   match: function (c) { return /bitlocker/i.test(c); } },
+        { key: 'battery',  label: 'BATT',    match: function (c) { return /battery/i.test(c); } }
+    ];
+
+    var STATUS_RANK = { 'Critical': 3, 'Warning': 2, 'Good': 1, 'N/A': 0 };
+    var STATUS_CLASS = { 'Good': 'good', 'Warning': 'warning', 'Critical': 'critical', 'N/A': 'na' };
+
+    var ledBank = document.getElementById('ledBank');
+    var dropZone = document.getElementById('dropZone');
+    var fileInput = document.getElementById('fileInput');
+    var statusMsg = document.getElementById('statusMsg');
+    var reportArea = document.getElementById('reportArea');
+    var scoreBanner = document.getElementById('scoreBanner');
+    var scoreNum = document.getElementById('scoreNum');
+    var statusWord = document.getElementById('statusWord');
+    var statusSub = document.getElementById('statusSub');
+    var overviewGrid = document.getElementById('overviewGrid');
+    var checksBody = document.getElementById('checksBody');
+    var trendSection = document.getElementById('trendSection');
+    var reportPicker = document.getElementById('reportPicker');
+    var loadSampleBtn = document.getElementById('loadSampleBtn');
+
+    var loadedReports = []; // sorted oldest -> newest
+    var chartInstance = null;
+
+    function buildLedBank() {
+        ledBank.innerHTML = '';
+        FAMILIES.forEach(function (fam) {
+            var unit = document.createElement('div');
+            unit.className = 'led-unit';
+            var led = document.createElement('div');
+            led.className = 'led';
+            led.id = 'led-' + fam.key;
+            var label = document.createElement('div');
+            label.className = 'led-label';
+            label.textContent = fam.label;
+            unit.appendChild(led);
+            unit.appendChild(label);
+            ledBank.appendChild(unit);
+        });
+    }
+    buildLedBank();
+
+    function resetLeds() {
+        FAMILIES.forEach(function (fam) {
+            var el = document.getElementById('led-' + fam.key);
+            el.className = 'led';
+        });
+    }
+
+    function lightLeds(checks) {
+        resetLeds();
+        var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        FAMILIES.forEach(function (fam, i) {
+            var matches = checks.filter(function (c) { return fam.match(c.Category || ''); });
+            if (matches.length === 0) return;
+            var worst = matches.reduce(function (a, b) {
+                return (STATUS_RANK[b.Status] || 0) > (STATUS_RANK[a.Status] || 0) ? b : a;
+            });
+            var cls = STATUS_CLASS[worst.Status] || 'na';
+            var el = document.getElementById('led-' + fam.key);
+            var delay = reduceMotion ? 0 : i * 70;
+            setTimeout(function () {
+                el.classList.add('lit-' + cls);
+                if (!reduceMotion) {
+                    el.classList.add('animate');
+                    setTimeout(function () { el.classList.remove('animate'); }, 400);
+                }
+            }, delay);
+        });
+    }
+
+    function setStatusMsg(text, isError) {
+        statusMsg.textContent = text || '';
+        statusMsg.style.color = isError ? 'var(--crit)' : 'var(--text-faint)';
+    }
+
+    function validateReport(obj) {
+        return obj && typeof obj.OverallScore !== 'undefined' && obj.OverallStatus &&
+               obj.Checks && Array.isArray(obj.Checks) && obj.Overview;
+    }
+
+    function renderSingleReport(report) {
+        var statusLower = (report.OverallStatus || '').toLowerCase();
+        scoreBanner.className = 'score-banner state-' + statusLower;
+        scoreNum.textContent = report.OverallScore;
+        statusWord.textContent = report.OverallStatus;
+        statusSub.textContent = 'Overall health score for ' + (report.ComputerName || 'this machine');
+
+        var ov = report.Overview || {};
+        overviewGrid.innerHTML =
+            '<div><b>Computer:</b> ' + esc(ov.ComputerName) + '</div>' +
+            '<div><b>Model:</b> ' + esc(ov.Manufacturer) + ' ' + esc(ov.Model) + '</div>' +
+            '<div><b>OS:</b> ' + esc(ov.OS) + ' (' + esc(ov.Architecture) + ')</div>' +
+            '<div><b>Uptime:</b> ' + esc(ov.UptimeDays) + ' days</div>' +
+            '<div><b>Last boot:</b> ' + esc(ov.LastBootTime) + '</div>' +
+            '<div><b>Checked:</b> ' + esc(report.Timestamp) + '</div>';
+
+        checksBody.innerHTML = report.Checks.map(function (c) {
+            var cls = STATUS_CLASS[c.Status] || 'na';
+            return '<tr>' +
+                '<td class="category">' + esc(c.Category) + '</td>' +
+                '<td><span class="badge status-' + cls + '">' + esc(c.Status) + '</span></td>' +
+                '<td class="details">' + esc(c.Details) + '</td>' +
+                '</tr>';
+        }).join('');
+
+        lightLeds(report.Checks);
+    }
+
+    function renderTrend() {
+        if (loadedReports.length < 2) {
+            trendSection.style.display = 'none';
+            return;
+        }
+        trendSection.style.display = 'block';
+
+        var labels = loadedReports.map(function (r) {
+            try { return new Date(r.Timestamp).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}); }
+            catch (e) { return r.Timestamp; }
+        });
+        var scores = loadedReports.map(function (r) { return r.OverallScore; });
+
+        if (chartInstance) chartInstance.destroy();
+        var ctx = document.getElementById('trendChart').getContext('2d');
+        chartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Overall score',
+                    data: scores,
+                    borderColor: '#4FC3E0',
+                    backgroundColor: 'rgba(79,195,224,0.12)',
+                    borderWidth: 2.5,
+                    pointBackgroundColor: '#4FC3E0',
+                    pointRadius: 4,
+                    tension: 0.25,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { min: 0, max: 100, ticks: { color: '#8B93A3', font: { family: 'IBM Plex Mono', size: 11 } }, grid: { color: '#2A2F3A' } },
+                    x: { ticks: { color: '#8B93A3', font: { family: 'IBM Plex Mono', size: 11 } }, grid: { color: '#2A2F3A' } }
+                }
+            }
+        });
+
+        reportPicker.innerHTML = '';
+        loadedReports.forEach(function (r, i) {
+            var chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'report-chip' + (i === loadedReports.length - 1 ? ' active' : '');
+            chip.textContent = (r.ComputerName || 'Report') + ' — ' + r.OverallScore;
+            chip.addEventListener('click', function () {
+                Array.prototype.forEach.call(reportPicker.children, function (c) { c.classList.remove('active'); });
+                chip.classList.add('active');
+                renderSingleReport(r);
+            });
+            reportPicker.appendChild(chip);
+        });
+    }
+
+    function handleFiles(fileList) {
+        var files = Array.prototype.slice.call(fileList).filter(function (f) {
+            return /\.json$/i.test(f.name);
+        });
+        if (files.length === 0) {
+            setStatusMsg('That doesn\u2019t look like a .json report. Export one with Invoke-HealthCheck.ps1 -Format JSON.', true);
+            return;
+        }
+
+        var parsePromises = files.map(function (file) {
+            return file.text().then(function (text) {
+                try {
+                    var obj = JSON.parse(text);
+                    if (!validateReport(obj)) throw new Error('shape');
+                    return obj;
+                } catch (e) {
+                    return null;
+                }
+            });
+        });
+
+        Promise.all(parsePromises).then(function (results) {
+            var valid = results.filter(Boolean);
+            var invalidCount = results.length - valid.length;
+
+            if (valid.length === 0) {
+                setStatusMsg('Couldn\u2019t read that file as a health report. Make sure it was exported with -Format JSON.', true);
+                return;
+            }
+
+            valid.sort(function (a, b) { return new Date(a.Timestamp) - new Date(b.Timestamp); });
+            loadedReports = valid;
+
+            reportArea.classList.add('visible');
+            renderSingleReport(loadedReports[loadedReports.length - 1]);
+            renderTrend();
+
+            var msg = loadedReports.length === 1
+                ? 'Loaded 1 report.'
+                : 'Loaded ' + loadedReports.length + ' reports.';
+            if (invalidCount > 0) msg += ' Skipped ' + invalidCount + ' file(s) that didn\u2019t match the expected format.';
+            setStatusMsg(msg, false);
+
+            reportArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    }
+
+    function esc(v) {
+        if (v === undefined || v === null) return '';
+        return String(v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    // ---- Wire up drop zone ----
+    dropZone.addEventListener('click', function () { fileInput.click(); });
+    dropZone.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+    });
+    fileInput.addEventListener('change', function (e) { handleFiles(e.target.files); });
+
+    ['dragenter', 'dragover'].forEach(function (evt) {
+        dropZone.addEventListener(evt, function (e) {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+    });
+    ['dragleave', 'drop'].forEach(function (evt) {
+        dropZone.addEventListener(evt, function (e) {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+        });
+    });
+    dropZone.addEventListener('drop', function (e) {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+            handleFiles(e.dataTransfer.files);
+        }
+    });
+
+    // ---- Sample report ----
+    loadSampleBtn.addEventListener('click', function () {
+        var sample = {
+            Timestamp: new Date().toISOString(),
+            ComputerName: 'SAMPLE-PC',
+            OverallScore: 78,
+            OverallStatus: 'Warning',
+            Overview: {
+                ComputerName: 'SAMPLE-PC', Manufacturer: 'HP', Model: 'OmniDesk Desktop M02-0xxx',
+                OS: 'Microsoft Windows 11 Home', Architecture: '64-bit',
+                LastBootTime: new Date(Date.now() - 3*86400000).toISOString(), UptimeDays: 3
+            },
+            Checks: [
+                { Category: 'CPU', Status: 'Good', Details: 'AMD Ryzen 7 8700G — current load: 3%', Score: 100 },
+                { Category: 'Memory', Status: 'Good', Details: '15.1 GB free of 31.1 GB (51% used)', Score: 100 },
+                { Category: 'Disk (C:)', Status: 'Warning', Details: '137.4 GB free of 952.8 GB (14.4% free)', Score: 60 },
+                { Category: 'Disk (D:)', Status: 'Good', Details: '1829.6 GB free of 1863 GB (98.2% free)', Score: 100 },
+                { Category: 'Internet Connectivity', Status: 'Good', Details: 'Internet reachable', Score: 100 },
+                { Category: 'Windows Defender', Status: 'Warning', Details: 'Windows Defender status unavailable (may be managed by a third-party antivirus)', Score: 60 },
+                { Category: 'Windows Updates', Status: 'Warning', Details: '5 update(s) pending', Score: 60 },
+                { Category: 'Services', Status: 'Critical', Details: '6 auto-start service(s) not running: edgeupdate, gpsvc, MapsBroker', Score: 20 },
+                { Category: 'Event Log (24h)', Status: 'Warning', Details: '4 error/critical event(s) in the last 24 hours', Score: 60 },
+                { Category: 'BitLocker', Status: 'Good', Details: 'System drive protection: On', Score: 100 },
+                { Category: 'Battery', Status: 'N/A', Details: 'No battery detected (desktop system)', Score: 100 }
+            ]
+        };
+        loadedReports = [sample];
+        reportArea.classList.add('visible');
+        renderSingleReport(sample);
+        trendSection.style.display = 'none';
+        setStatusMsg('Showing a sample report — this is placeholder data, not a real scan.', false);
+        reportArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+})();
+</script>
+
+</body>
+</html>
