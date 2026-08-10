@@ -510,6 +510,36 @@
     var STATUS_RANK = { 'Critical': 3, 'Warning': 2, 'Good': 1, 'N/A': 0 };
     var STATUS_CLASS = { 'Good': 'good', 'Warning': 'warning', 'Critical': 'critical', 'N/A': 'na' };
 
+    // PowerShell's ConvertTo-Json serializes [datetime] values inconsistently: sometimes a plain
+    // ISO string, sometimes the legacy "/Date(1234567890)/" string, sometimes a full object like
+    // { value: "/Date(...)/", DisplayHint: 2, DateTime: "Monday, August 10, 2026 3:56:43 PM" }.
+    // This normalizes all three into a real JS Date (or null if it can't be parsed).
+    function parsePsDate(val) {
+        if (val === null || val === undefined) return null;
+        if (typeof val === 'object') {
+            if (val.DateTime) {
+                var fromLabel = new Date(val.DateTime);
+                if (!isNaN(fromLabel)) return fromLabel;
+            }
+            if (val.value) return parsePsDate(val.value);
+            return null;
+        }
+        if (typeof val === 'string') {
+            var m = val.match(/\/Date\((\d+)\)\//);
+            if (m) return new Date(parseInt(m[1], 10));
+            var direct = new Date(val);
+            if (!isNaN(direct)) return direct;
+        }
+        return null;
+    }
+
+    function formatPsDate(val) {
+        var d = parsePsDate(val);
+        if (d) return d.toLocaleString();
+        if (val && typeof val === 'object' && val.DateTime) return val.DateTime;
+        return val === null || val === undefined ? '' : String(val);
+    }
+
     var ledBank = document.getElementById('ledBank');
     var dropZone = document.getElementById('dropZone');
     var fileInput = document.getElementById('fileInput');
@@ -598,8 +628,8 @@
             '<div><b>Model:</b> ' + esc(ov.Manufacturer) + ' ' + esc(ov.Model) + '</div>' +
             '<div><b>OS:</b> ' + esc(ov.OS) + ' (' + esc(ov.Architecture) + ')</div>' +
             '<div><b>Uptime:</b> ' + esc(ov.UptimeDays) + ' days</div>' +
-            '<div><b>Last boot:</b> ' + esc(ov.LastBootTime) + '</div>' +
-            '<div><b>Checked:</b> ' + esc(report.Timestamp) + '</div>';
+            '<div><b>Last boot:</b> ' + esc(formatPsDate(ov.LastBootTime)) + '</div>' +
+            '<div><b>Checked:</b> ' + esc(formatPsDate(report.Timestamp)) + '</div>';
 
         checksBody.innerHTML = report.Checks.map(function (c) {
             var cls = STATUS_CLASS[c.Status] || 'na';
@@ -621,8 +651,9 @@
         trendSection.style.display = 'block';
 
         var labels = loadedReports.map(function (r) {
-            try { return new Date(r.Timestamp).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}); }
-            catch (e) { return r.Timestamp; }
+            var d = parsePsDate(r.Timestamp);
+            if (d) return d.toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+            return formatPsDate(r.Timestamp);
         });
         var scores = loadedReports.map(function (r) { return r.OverallScore; });
 
@@ -699,7 +730,11 @@
                 return;
             }
 
-            valid.sort(function (a, b) { return new Date(a.Timestamp) - new Date(b.Timestamp); });
+            valid.sort(function (a, b) {
+                var da = parsePsDate(a.Timestamp);
+                var db = parsePsDate(b.Timestamp);
+                return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+            });
             loadedReports = valid;
 
             reportArea.classList.add('visible');
