@@ -1,5 +1,7 @@
 # Windows PC Health Checker
 
+Live Server: https://johnernestfreeman-prog.github.io/Windows-PC-Health-Checker/
+
 A PowerShell diagnostic tool that gives a fast, honest read on the health of a Windows machine — built for IT help desk and support work, where you need a real answer in seconds, not a wall of raw `Get-CimInstance` output.
 
 One shared engine, two ways to use it:
